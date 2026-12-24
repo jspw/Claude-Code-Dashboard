@@ -121,6 +121,16 @@ describe('renderAgentsMd', () => {
     expect(renderAgentsMd(makeProject(), config, 0, AT)).toContain('| Stop | * | `echo bye` |');
   });
 
+  it('leaves personal hooks out of the shared file', () => {
+    const config = makeProjectConfig({ hooks: [
+      { event: 'Stop', command: 'echo mine', personal: true },
+      { event: 'Stop', command: 'echo team', personal: false },
+    ] });
+    const md = renderAgentsMd(makeProject(), config, 0, AT);
+    expect(md).toContain('echo team');
+    expect(md).not.toContain('echo mine');
+  });
+
   it('points at the index rather than inlining history, and says not to read it all', () => {
     const md = renderAgentsMd(makeProject(), makeProjectConfig(), 12, AT);
     expect(md).toContain('12 sessions indexed at `.agent-context/INDEX.md`');

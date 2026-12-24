@@ -90,10 +90,12 @@ function renderMcp(config: ProjectConfig): string[] {
 }
 
 function renderHooks(config: ProjectConfig): string[] {
-  if (config.hooks.length === 0) { return []; }
+  // AGENTS.md is written into the project, so the user's own hooks stay out.
+  const hooks = config.hooks.filter(hook => !hook.personal);
+  if (hooks.length === 0) { return []; }
 
   const lines = ['## Automation', '', '| Event | Matcher | Command |', '|---|---|---|'];
-  for (const hook of config.hooks) {
+  for (const hook of hooks) {
     lines.push(
       `| ${escapeTableCell(hook.event)} | ${escapeTableCell(hook.matcher ?? '*')} | \`${escapeTableCell(hook.command)}\` |`
     );
