@@ -57,6 +57,11 @@ export class SettingsParser {
     return this.readJson(path.join(projectPath, '.claude', 'settings.json'));
   }
 
+  // {project}/.claude/settings.local.json — this user's uncommitted project settings
+  readLocalProjectSettings(projectPath: string): ClaudeSettings {
+    return this.readJson(path.join(projectPath, '.claude', 'settings.local.json'));
+  }
+
   // {project}/.mcp.json — project-scoped team-shared MCP servers
   readProjectMcpJson(projectPath: string): ClaudeSettings {
     return this.readJson(path.join(projectPath, '.mcp.json'));

@@ -849,6 +849,7 @@ export class DashboardStore extends EventEmitter {
     const hooks = readHooks([
       { settings: globalSettings, personal: true },
       { settings: projectSettings, personal: false },
+      { settings: this.settingsParser.readLocalProjectSettings(project.path), personal: true },
     ]);
 
     return {

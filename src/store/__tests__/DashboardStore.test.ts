@@ -13,6 +13,7 @@ vi.mock('child_process', () => ({ execSync: vi.fn() }));
 type SettingsParserLike = {
   readClaudeMd(projectPath: string): string | null;
   readProjectSettings(projectPath: string): Record<string, unknown>;
+  readLocalProjectSettings(projectPath: string): Record<string, unknown>;
   readGlobalSettings(claudeDir: string): Record<string, unknown>;
   readUserClaudeJson(homeDir: string): Record<string, unknown>;
   readProjectMcpJson(projectPath: string): Record<string, unknown>;
@@ -200,6 +201,9 @@ describe('DashboardStore', () => {
         PreToolUse: 'skip-me' as unknown as unknown[],
       },
     });
+    vi.spyOn(settingsParser, 'readLocalProjectSettings').mockReturnValue({
+      hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo local' }] }] },
+    });
     vi.spyOn(settingsParser, 'readUserClaudeJson').mockReturnValue({ mcpServers: { user: { url: 'http://localhost' } } });
     vi.spyOn(settingsParser, 'readProjectMcpJson').mockReturnValue({ mcpServers: { github: { command: 'from-mcp-json' } } });
     vi.spyOn(settingsParser, 'readProjectCommands').mockReturnValue([{ name: 'deploy', content: 'Deploy it' }]);
@@ -229,6 +233,7 @@ describe('DashboardStore', () => {
       { event: 'PreCompact', command: 'memory/save', personal: true },
       { event: 'PostToolUse', matcher: 'Edit|Write', command: 'echo post-tool', personal: false },
       { event: 'PostToolUse', matcher: 'Edit|Write', command: 'node lint.js --fix', personal: false },
+      { event: 'SessionStart', command: 'echo local', personal: true },
     ]);
   });
 
