@@ -5,7 +5,7 @@ import { execSync } from 'child_process';
 import { EventEmitter } from 'events';
 import { LiveSessionReader, LiveSessions, LiveStatus } from './liveSessions';
 import { SessionParser } from '../parsers/SessionParser';
-import { SettingsParser } from '../parsers/SettingsParser';
+import { SettingsParser, ClaudeSettings } from '../parsers/SettingsParser';
 import type { SessionDigest } from '../parsers/sessionDigest';
 import { findBaseline, FileBaseline } from '../history/fileHistory';
 
@@ -262,7 +262,8 @@ export interface SessionTodoSnapshot {
 export interface HookConfig {
   event: string;           // e.g. 'PostToolUse', 'PreToolUse', 'Stop'
   matcher?: string;        // optional tool name matcher
-  command: string;         // shell command to run
+  command: string;         // shell command, URL, prompt or MCP tool to run
+  personal?: boolean;      // from the user's own settings, so never written to shared files
 }
 
 export interface ProjectConfig {
@@ -308,6 +309,39 @@ const STATUS_URGENCY: LiveStatus[] = ['waiting', 'busy', 'idle'];
 
 function mostPressingStatus(sessions: Session[]): LiveStatus | null {
   return STATUS_URGENCY.find(status => sessions.some(s => s.isActiveSession && s.liveStatus === status)) ?? null;
+}
+
+/**
+ * Flattens `hooks` from settings files, shaped `{ Event: [{ matcher, hooks: [handler] }] }`.
+ * Claude Code adds the files' hooks together and runs identical ones once.
+ */
+function readHooks(sources: { settings: ClaudeSettings; personal: boolean }[]): HookConfig[] {
+  const found = new Map<string, HookConfig>();
+  for (const { settings, personal } of sources) {
+    for (const [event, groups] of Object.entries(settings.hooks ?? {})) {
+      if (!Array.isArray(groups)) { continue; }
+      for (const group of groups as { matcher?: string; hooks?: Record<string, unknown>[] }[]) {
+        if (!Array.isArray(group?.hooks)) { continue; }
+        for (const handler of group.hooks) {
+          const command = describeHandler(handler);
+          if (!command) { continue; }
+          const matcher = group.matcher || undefined;
+          const key = JSON.stringify([event, matcher, command]);
+          // A hook the project also defines is not only personal.
+          found.set(key, { event, matcher, command, personal: personal && (found.get(key)?.personal ?? true) });
+        }
+      }
+    }
+  }
+  return [...found.values()];
+}
+
+function describeHandler(handler: Record<string, unknown> | null): string | undefined {
+  const { command, args, url, prompt, server, tool } = handler ?? {};
+  if (typeof command === 'string') { return Array.isArray(args) ? [command, ...args].join(' ') : command; }
+  if (typeof url === 'string') { return url; }
+  if (typeof prompt === 'string') { return prompt; }
+  return typeof server === 'string' && typeof tool === 'string' ? `${server}/${tool}` : undefined;
 }
 
 export class DashboardStore extends EventEmitter {
@@ -812,24 +846,11 @@ export class DashboardStore extends EventEmitter {
     const plans = this.settingsParser.readProjectPlans(project.path);
     const memory = this.settingsParser.readProjectMemory(this.claudeDir, projectId);
 
-    // Extract hooks from global and project settings
-    const hooks: HookConfig[] = [];
-    const rawGlobalHooks = (globalSettings.hooks ?? {}) as Record<string, unknown[]>;
-    const rawProjectHooks = (projectSettings.hooks ?? {}) as Record<string, unknown[]>;
-    const mergedHooks = { ...rawGlobalHooks, ...rawProjectHooks };
-    for (const [event, entries] of Object.entries(mergedHooks)) {
-      if (!Array.isArray(entries)) { continue; }
-      for (const entry of entries) {
-        const e = entry as Record<string, unknown>;
-        if (typeof e.command === 'string') {
-          hooks.push({
-            event,
-            matcher: typeof e.matcher === 'string' ? e.matcher : undefined,
-            command: e.command,
-          });
-        }
-      }
-    }
+    const hooks = readHooks([
+      { settings: globalSettings, personal: true },
+      { settings: projectSettings, personal: false },
+      { settings: this.settingsParser.readLocalProjectSettings(project.path), personal: true },
+    ]);
 
     return {
       claudeMd,

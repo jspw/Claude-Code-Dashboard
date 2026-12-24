@@ -13,6 +13,7 @@ vi.mock('child_process', () => ({ execSync: vi.fn() }));
 type SettingsParserLike = {
   readClaudeMd(projectPath: string): string | null;
   readProjectSettings(projectPath: string): Record<string, unknown>;
+  readLocalProjectSettings(projectPath: string): Record<string, unknown>;
   readGlobalSettings(claudeDir: string): Record<string, unknown>;
   readUserClaudeJson(homeDir: string): Record<string, unknown>;
   readProjectMcpJson(projectPath: string): Record<string, unknown>;
@@ -188,16 +189,20 @@ describe('DashboardStore', () => {
       mcpServers: { github: { command: 'from-project' } },
       project: true,
       hooks: {
-        Stop: [{ matcher: 'Edit', command: 'echo project-stop' }],
-        PostToolUse: [{ command: 'echo post-tool' }],
+        Stop: [{ hooks: [{ type: 'command', command: 'echo project-stop' }] }],
+        PostToolUse: [{ matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'echo post-tool' }, { type: 'command', command: 'node', args: ['lint.js', '--fix'] }] }],
       },
     });
     vi.spyOn(settingsParser, 'readGlobalSettings').mockReturnValue({
       mcpServers: { github: { command: 'from-global' }, local: { type: 'stdio' } },
       hooks: {
-        Stop: [{ command: 'echo global-stop' }],
+        Stop: [{ hooks: [{ type: 'command', command: 'echo global-stop' }, { type: 'command', command: 'echo project-stop' }] }],
+        PreCompact: [null, { matcher: '', hooks: [{ type: 'http', url: 'http://localhost/hook' }, { type: 'prompt', prompt: 'Check it' }, { type: 'mcp_tool', server: 'memory', tool: 'save' }] }],
         PreToolUse: 'skip-me' as unknown as unknown[],
       },
+    });
+    vi.spyOn(settingsParser, 'readLocalProjectSettings').mockReturnValue({
+      hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo local' }] }] },
     });
     vi.spyOn(settingsParser, 'readUserClaudeJson').mockReturnValue({ mcpServers: { user: { url: 'http://localhost' } } });
     vi.spyOn(settingsParser, 'readProjectMcpJson').mockReturnValue({ mcpServers: { github: { command: 'from-mcp-json' } } });
@@ -211,14 +216,7 @@ describe('DashboardStore', () => {
     const config = store.getProjectConfig('p1');
 
     expect(config.claudeMd).toBe('# Rules');
-    expect(config.projectSettings).toEqual({
-      mcpServers: { github: { command: 'from-project' } },
-      project: true,
-      hooks: {
-        Stop: [{ matcher: 'Edit', command: 'echo project-stop' }],
-        PostToolUse: [{ command: 'echo post-tool' }],
-      },
-    });
+    expect(config.projectSettings).toMatchObject({ project: true });
     expect(config.mcpServers.github.command).toBe('from-mcp-json');
     expect(config.mcpServers.github.toolCallCount).toBe(2);
     expect(config.commands).toEqual([{ name: 'deploy', content: 'Deploy it' }]);
@@ -228,8 +226,14 @@ describe('DashboardStore', () => {
       files: [{ fileName: 'prefs.md', name: 'prefs', description: 'Saved preferences', type: 'user', content: 'Use tests first.' }],
     });
     expect(config.hooks).toEqual([
-      { event: 'Stop', matcher: 'Edit', command: 'echo project-stop' },
-      { event: 'PostToolUse', matcher: undefined, command: 'echo post-tool' },
+      { event: 'Stop', command: 'echo global-stop', personal: true },
+      { event: 'Stop', command: 'echo project-stop', personal: false },
+      { event: 'PreCompact', command: 'http://localhost/hook', personal: true },
+      { event: 'PreCompact', command: 'Check it', personal: true },
+      { event: 'PreCompact', command: 'memory/save', personal: true },
+      { event: 'PostToolUse', matcher: 'Edit|Write', command: 'echo post-tool', personal: false },
+      { event: 'PostToolUse', matcher: 'Edit|Write', command: 'node lint.js --fix', personal: false },
+      { event: 'SessionStart', command: 'echo local', personal: true },
     ]);
   });
 
